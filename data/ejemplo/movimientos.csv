@@ -1,0 +1,16 @@
+fecha;mesResumen;detalle;categoria;tipo;medioPago;moneda;monto;tipoCambio;cuotaN;cuotasTotales;fuente
+05/09/2026;2026-09;Alquiler;Vivienda;Fijo;Transferencia;ARS;450.000;;;;Ejemplo
+10/09/2026;2026-10;Supermercado;Alimentación;Variable;Crédito;ARS;98.500,40;;;;Ejemplo
+12/09/2026;2026-10;Netflix;Entretenimiento y salidas;Fijo;Crédito;USD;12,99;1.380;;;Ejemplo
+15/09/2026;2026-10;Zapatillas;Indumentaria;Variable;Crédito;ARS;40.000;;1;3;Ejemplo
+15/09/2026;2026-11;Zapatillas;Indumentaria;Variable;Crédito;ARS;40.000;;2;3;Ejemplo
+15/09/2026;2026-12;Zapatillas;Indumentaria;Variable;Crédito;ARS;40.000;;3;3;Ejemplo
+05/10/2026;2026-10;Alquiler;Vivienda;Fijo;Transferencia;ARS;450.000;;;;Ejemplo
+08/10/2026;2026-10;Luz y gas;Servicios e Impuestos;Fijo;Débito Automático;ARS;62.300;;;;Ejemplo
+20/10/2026;2026-11;Farmacia;Salud;Variable;Crédito;ARS;23.150;;;;Ejemplo
+21/10/2026;2026-11;Devolución compra online;Indumentaria;Variable;Crédito;ARS;-15.000;;;;Ejemplo
+22/10/2026;2026-11;Intereses tarjeta;Gastos Financieros;Variable;Crédito;ARS;37.800;;;;Ejemplo
+02/11/2026;2026-11;Veterinaria;Uma;Variable;Débito;ARS;31.000;;;;Ejemplo
+05/11/2026;2026-11;Alquiler;Vivienda;Fijo;Transferencia;ARS;450.000;;;;Ejemplo
+09/11/2026;2026-12;Cena;;Variable;Crédito;ARS;41.200;;;;Ejemplo (sin categoría a propósito)
+05/12/2026;2026-12;Alquiler;Vivienda;Fijo;Transferencia;ARS;450.000;;;;Ejemplo

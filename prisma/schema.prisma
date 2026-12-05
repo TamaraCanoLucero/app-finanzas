@@ -1,0 +1,71 @@
+generator client {
+  provider = "prisma-client"
+  output   = "../lib/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+// Modelo portado del Excel. Los campos son los del prompt maestro; sólo se agregó
+// precisión a los Decimal, índices y DeudaHistorial (necesario para las alertas
+// "la tasa subió / el saldo creció respecto al mes anterior").
+
+model Movimiento {
+  id            String   @id @default(cuid())
+  fecha         DateTime @db.Date // fecha real de la compra (informativo)
+  mesResumen    String // "AAAA-MM": mes del resumen donde se COBRA. Define a qué mes pertenece el gasto.
+  detalle       String
+  categoria     String   @default("Sin Categorizar")
+  tipo          String // "Fijo" | "Variable"
+  medioPago     String // "Crédito" | "Débito" | "Transferencia" | "Efectivo" | "Débito Automático"
+  moneda        String // "ARS" | "USD"
+  monto         Decimal  @db.Decimal(18, 2) // moneda original; negativo = devolución
+  tipoCambio    Decimal? @db.Decimal(18, 4) // sólo si moneda = USD
+  montoArs      Decimal  @db.Decimal(18, 2) // calculado en el backend, nunca a mano
+  cuotaN        Int?
+  cuotasTotales Int?
+  fuente        String?
+  createdAt     DateTime @default(now())
+
+  @@index([mesResumen])
+  @@index([categoria])
+}
+
+model Deuda {
+  id               String           @id @default(cuid())
+  acreedor         String
+  tipoDeuda        String // "Tarjeta de crédito" | "Préstamo personal" | "Informal" | "A confirmar"
+  saldoArs         Decimal?         @db.Decimal(18, 2)
+  saldoUsd         Decimal?         @db.Decimal(18, 2)
+  tna              Decimal?         @db.Decimal(8, 4) // fracción: 0.77 = 77%
+  cuotaMinima      Decimal?         @db.Decimal(18, 2)
+  cuotasRestantes  Int?
+  fechaFinEstimada DateTime?        @db.Date
+  notas            String?
+  updatedAt        DateTime         @updatedAt
+  historial        DeudaHistorial[]
+}
+
+// Una foto por deuda y por mes ("AAAA-MM"), actualizada en cada alta/edición.
+model DeudaHistorial {
+  id       String   @id @default(cuid())
+  deudaId  String
+  deuda    Deuda    @relation(fields: [deudaId], references: [id], onDelete: Cascade)
+  mes      String
+  saldoArs Decimal? @db.Decimal(18, 2)
+  saldoUsd Decimal? @db.Decimal(18, 2)
+  tna      Decimal? @db.Decimal(8, 4)
+
+  @@unique([deudaId, mes])
+}
+
+model IngresoMensual {
+  id       String  @id @default(cuid())
+  mes      String // "AAAA-MM"
+  tipo     String // "Fijo" | "Variable"
+  montoArs Decimal @db.Decimal(18, 2)
+  detalle  String?
+
+  @@index([mes])
+}
