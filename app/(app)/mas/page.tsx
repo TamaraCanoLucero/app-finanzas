@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { CATEGORIAS_POR_CLASE, CLASE_LABEL, CLASES } from "@/lib/categorias";
 import { cerrarSesion } from "./actions";
+import { Importar } from "./Importar";
 
 export const metadata: Metadata = { title: "Más" };
 
@@ -24,6 +25,8 @@ export default function MasPage() {
           ⬇ Descargar Excel
         </a>
       </section>
+
+      <Importar />
 
       <h2 className="section" id="categorias">
         Qué va en cada categoría

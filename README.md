@@ -21,7 +21,8 @@ acceso con un passcode, deploy en Vercel desde GitHub.
   "Gastos Financieros". El pago anticipado simula cuánto interés te ahorrás (reducir plazo vs. reducir cuota) y
   recalcula el cronograma; se registra como egreso en "Extraordinarios" (el interés evitado se muestra como costo de oportunidad, no suma como ahorro). También lista las cuotas
   de tarjeta ya comprometidas para los próximos meses.
-- **Más** (`/mas`): descargar todo en Excel (`/api/export`) y el glosario de categorías.
+- **Más** (`/mas`): descargar todo en Excel (`/api/export`), importar movimientos desde un CSV (mismas columnas que
+  `movimientos.csv`; valida todo antes y no duplica lo ya cargado) y el glosario de categorías.
 
 ## Reglas de negocio (dónde viven)
 
