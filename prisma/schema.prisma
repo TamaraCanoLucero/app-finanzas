@@ -7,20 +7,23 @@ datasource db {
   provider = "postgresql"
 }
 
-// Modelo portado del Excel. Los campos son los del prompt maestro; sólo se agregó
-// precisión a los Decimal, índices y DeudaHistorial (necesario para las alertas
-// "la tasa subió / el saldo creció respecto al mes anterior").
+// Todo lo que entra y sale de plata es un Movimiento, separado por `clase`:
+//   Gasto   → consumo (lo que se analiza para recortar)
+//   Ingreso → sueldo, reintegros, transferencias recibidas
+//   Ahorro  → plata destinada a inversión o a cancelar préstamos antes de tiempo
+// El agrupamiento mensual SIEMPRE es por mesResumen.
 
 model Movimiento {
   id            String   @id @default(cuid())
   fecha         DateTime @db.Date // fecha real de la compra (informativo)
-  mesResumen    String // "AAAA-MM": mes del resumen donde se COBRA. Define a qué mes pertenece el gasto.
+  mesResumen    String // "AAAA-MM": mes en que se paga/cobra. Define a qué mes pertenece.
+  clase         String   @default("Gasto") // "Gasto" | "Ingreso" | "Ahorro"
   detalle       String
   categoria     String   @default("Sin Categorizar")
   tipo          String // "Fijo" | "Variable"
   medioPago     String // "Crédito" | "Débito" | "Transferencia" | "Efectivo" | "Débito Automático"
   moneda        String // "ARS" | "USD"
-  monto         Decimal  @db.Decimal(18, 2) // moneda original; negativo = devolución
+  monto         Decimal  @db.Decimal(18, 2) // moneda original; negativo = devolución / rescate
   tipoCambio    Decimal? @db.Decimal(18, 4) // sólo si moneda = USD
   montoArs      Decimal  @db.Decimal(18, 2) // calculado en el backend, nunca a mano
   cuotaN        Int?
@@ -28,44 +31,60 @@ model Movimiento {
   fuente        String?
   createdAt     DateTime @default(now())
 
+  // Movimientos generados desde Préstamos (al pagar una cuota o adelantar capital).
+  // Si se borra el préstamo, el movimiento queda como historia (SetNull).
+  cuotaPrestamoId  String?         @unique
+  cuotaPrestamo    CuotaPrestamo?  @relation(fields: [cuotaPrestamoId], references: [id], onDelete: SetNull)
+  pagoAnticipadoId String?         @unique
+  pagoAnticipado   PagoAnticipado? @relation(fields: [pagoAnticipadoId], references: [id], onDelete: SetNull)
+
   @@index([mesResumen])
-  @@index([categoria])
+  @@index([clase, categoria])
 }
 
-model Deuda {
-  id               String           @id @default(cuid())
-  acreedor         String
-  tipoDeuda        String // "Tarjeta de crédito" | "Préstamo personal" | "Informal" | "A confirmar"
-  saldoArs         Decimal?         @db.Decimal(18, 2)
-  saldoUsd         Decimal?         @db.Decimal(18, 2)
-  tna              Decimal?         @db.Decimal(8, 4) // fracción: 0.77 = 77%
-  cuotaMinima      Decimal?         @db.Decimal(18, 2)
-  cuotasRestantes  Int?
-  fechaFinEstimada DateTime?        @db.Date
-  notas            String?
-  updatedAt        DateTime         @updatedAt
-  historial        DeudaHistorial[]
+model Prestamo {
+  id                String           @id @default(cuid())
+  nombre            String // "BNA", "Préstamo auto"…
+  montoOriginal     Decimal          @db.Decimal(18, 2)
+  tna               Decimal          @db.Decimal(8, 4) // fracción: 0.55 = 55%
+  sistema           String // "Francés" | "Alemán" | "Americano" | "Otro"
+  plazoCuotas       Int
+  fechaPrimeraCuota DateTime         @db.Date
+  ivaInteres        Boolean          @default(false) // suma 21% de IVA sobre el interés en "otros"
+  notas             String?
+  createdAt         DateTime         @default(now())
+  updatedAt         DateTime         @updatedAt
+  cuotas            CuotaPrestamo[]
+  pagos             PagoAnticipado[]
 }
 
-// Una foto por deuda y por mes ("AAAA-MM"), actualizada en cada alta/edición.
-model DeudaHistorial {
-  id       String   @id @default(cuid())
-  deudaId  String
-  deuda    Deuda    @relation(fields: [deudaId], references: [id], onDelete: Cascade)
-  mes      String
-  saldoArs Decimal? @db.Decimal(18, 2)
-  saldoUsd Decimal? @db.Decimal(18, 2)
-  tna      Decimal? @db.Decimal(8, 4)
+model CuotaPrestamo {
+  id          String      @id @default(cuid())
+  prestamoId  String
+  prestamo    Prestamo    @relation(fields: [prestamoId], references: [id], onDelete: Cascade)
+  numero      Int
+  vencimiento DateTime    @db.Date
+  capital     Decimal     @db.Decimal(18, 2)
+  interes     Decimal     @db.Decimal(18, 2)
+  otros       Decimal     @default(0) @db.Decimal(18, 2) // IVA, seguros, gastos
+  total       Decimal     @db.Decimal(18, 2) // capital + interés + otros (calculado)
+  pagada      Boolean     @default(false)
+  fechaPago   DateTime?   @db.Date
+  movimiento  Movimiento?
 
-  @@unique([deudaId, mes])
+  @@unique([prestamoId, numero])
 }
 
-model IngresoMensual {
-  id       String  @id @default(cuid())
-  mes      String // "AAAA-MM"
-  tipo     String // "Fijo" | "Variable"
-  montoArs Decimal @db.Decimal(18, 2)
-  detalle  String?
-
-  @@index([mes])
+model PagoAnticipado {
+  id              String      @id @default(cuid())
+  prestamoId      String
+  prestamo        Prestamo    @relation(fields: [prestamoId], references: [id], onDelete: Cascade)
+  fecha           DateTime    @db.Date
+  monto           Decimal     @db.Decimal(18, 2)
+  modalidad       String // "Reducir plazo" | "Reducir cuota"
+  interesAhorrado Decimal?    @db.Decimal(18, 2)
+  cuotasMenos     Int?
+  notas           String?
+  createdAt       DateTime    @default(now())
+  movimiento      Movimiento?
 }

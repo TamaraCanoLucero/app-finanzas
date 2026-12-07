@@ -14,3 +14,5 @@ fecha;mesResumen;detalle;categoria;tipo;medioPago;moneda;monto;tipoCambio;cuotaN
 05/11/2026;2026-11;Alquiler;Vivienda;Fijo;Transferencia;ARS;450.000;;;;Ejemplo
 09/11/2026;2026-12;Cena;;Variable;Crédito;ARS;41.200;;;;Ejemplo (sin categoría a propósito)
 05/12/2026;2026-12;Alquiler;Vivienda;Fijo;Transferencia;ARS;450.000;;;;Ejemplo
+12/11/2026;2026-11;Compra dólares;USD;Variable;Transferencia;USD;200;1.390;;;Ejemplo
+20/11/2026;2026-11;Fondo FIMA;FIMA;Variable;Transferencia;ARS;150.000;;;;Ejemplo

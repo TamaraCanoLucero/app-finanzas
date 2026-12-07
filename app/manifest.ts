@@ -7,7 +7,7 @@ export default function manifest(): MetadataRoute.Manifest {
     name: APP_NAME,
     short_name: APP_NAME,
     description: APP_TAGLINE,
-    start_url: "/inicio",
+    start_url: "/cargar",
     display: "standalone",
     background_color: "#f6f5f0",
     theme_color: THEME_COLOR,

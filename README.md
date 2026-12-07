@@ -1,32 +1,37 @@
-# Finanzas: gastos, deuda y plan avalancha
+# Finanzas: gastos, ahorro y préstamos
 
-App web personal (una usuaria) que reemplaza el Excel de finanzas: gastos en ARS/USD, deuda y plan de
-cancelación por método avalancha. Instalable en el celular como PWA.
+App web personal (una usuaria) que reemplaza el Excel de finanzas: registrar todo lo que entra y sale (ARS/USD),
+separar lo que va a ahorro e inversión, y seguir los préstamos cuota por cuota para adelantar capital.
+Instalable en el celular como PWA.
 
 Mismo stack y mismo flujo que **app-entrenamiento (Ritmo)**: Next.js 16 + Prisma 7 (Postgres/Neon) + recharts,
 acceso con un passcode, deploy en Vercel desde GitHub.
 
 ## Pantallas
 
-- **Inicio** (`/inicio`): filtros Año/Mes, ingresos/gastos/queda, barras y torta por categoría, evolución mensual
-  y evolución de una categoría elegida. Tabla con los mismos números.
-- **Gastos** (`/movimientos`): alta rápida, filtros por mes/categoría/moneda (en la URL), edición inline.
-  Con tarjeta de crédito el mes de resumen se sugiere como el siguiente a la compra. Una compra en cuotas puede
-  generar todas las cuotas de una vez (una fila por mes).
-- **Deuda** (`/deuda`): ranking de prioridad por TNA, edición inline, avisos si la TNA sube o el saldo crece
-  respecto del mes anterior.
-- **Plan** (`/plan`): simulador avalancha vs. pagar sólo mínimos, dado un monto extra mensual.
-- **Ingresos** (`/ingresos`): carga mensual.
+- **Cargar** (`/cargar`, pantalla de inicio): alta en pocos toques. Gasto / Ingreso / Ahorro e inversión, monto
+  grande con ARS/US$, detalle con sugerencias (si ya lo cargaste antes, completa categoría y medio), categorías como
+  botones ordenadas por uso y con su descripción, fecha Hoy/Ayer. Con crédito el mes de resumen pasa al siguiente y
+  una compra en cuotas genera todas las cuotas. Después de guardar aparece "Deshacer".
+- **Movimientos** (`/movimientos`): lista filtrable por mes/clase/categoría/moneda (en la URL), edición inline.
+- **Resumen** (`/resumen`): filtros Año/Mes, ingresos, gastos, ahorro e inversión y lo que queda sin asignar;
+  barras y torta por categoría, evolución mensual y de una categoría. Tabla con los mismos números.
+- **Préstamos** (`/prestamos`): cada préstamo con monto original, TNA, sistema (francés, alemán, americano) y
+  cronograma completo (calculado o pegado del banco). Marcar una cuota como pagada la registra sola como gasto en
+  "Gastos Financieros". El pago anticipado simula cuánto interés te ahorrás (reducir plazo vs. reducir cuota) y
+  recalcula el cronograma; se registra como egreso en "Extraordinarios" (el interés evitado se muestra como costo de oportunidad, no suma como ahorro). También lista las cuotas
+  de tarjeta ya comprometidas para los próximos meses.
+- **Más** (`/mas`): descargar todo en Excel (`/api/export`) y el glosario de categorías.
 
 ## Reglas de negocio (dónde viven)
 
 1. Agrupamiento siempre por `mesResumen`, nunca por `fecha` → `lib/queries.ts`.
 2. `montoArs` se calcula en el backend con aritmética exacta (sin floats) → `lib/numeros.ts`, `lib/dominio.ts`.
-3. Prioridad de deuda = ranking por TNA, recalculado en cada lectura → `lib/queries.ts#getDeudas`.
-4. Categoría vacía o desconocida → `"Sin Categorizar"` (nunca null) → `lib/dominio.ts#normalizarCategoria`
-   y default en la base.
-
-`DeudaHistorial` (una foto por deuda y mes) es lo único agregado al modelo del Excel: hace falta para los avisos.
+3. Categoría vacía o desconocida → `"Sin Categorizar"` (nunca null) → `lib/dominio.ts#resolverCategoria`.
+4. Cada movimiento tiene una clase: `Gasto`, `Ingreso` o `Ahorro`. El ahorro no cuenta como gasto.
+   Catálogo y descripciones de categorías → `lib/categorias.ts` (para agregar una categoría alcanza con tocar ahí).
+5. Cronogramas y pagos anticipados se calculan en centavos enteros → `lib/prestamos.ts`.
+   Las cuotas marcadas como pagadas al crear un préstamo no generan gastos (ya están en el histórico del Excel).
 
 ## Desarrollo local
 
@@ -39,19 +44,21 @@ npm run db:seed                     # datos de ejemplo (data/ejemplo)
 npm run dev
 ```
 
-- `npm test`: tests de la lógica de plata, cuotas y simulador.
+- `npm test`: tests de la lógica de plata, cuotas, cronogramas y pagos anticipados.
 - `npm run db:studio`: ver/editar la base a mano.
 - Para cambiar el modelo: editar `prisma/schema.prisma` y generar una migración nueva en `prisma/migrations/`.
 
 ## Importar los datos del Excel
 
 1. Exportar cada hoja a CSV con estos nombres y columnas (los encabezados tienen que ser exactamente estos):
-   - `data/movimientos.csv`: `fecha;mesResumen;detalle;categoria;tipo;medioPago;moneda;monto;tipoCambio;cuotaN;cuotasTotales;fuente`
-   - `data/deuda.csv`: `acreedor;tipoDeuda;saldoArs;saldoUsd;tna;cuotaMinima;cuotasRestantes;fechaFinEstimada;notas`
-   - `data/ingresos.csv`: `mes;tipo;montoArs;detalle`
+   - `data/movimientos.csv`: `fecha;mesResumen;clase;detalle;categoria;tipo;medioPago;moneda;monto;tipoCambio;cuotaN;cuotasTotales;fuente`
+     (`clase` es opcional: si falta se deduce de la categoría, p. ej. `Ingreso Fijo` → Ingreso, `S&P500` → Ahorro).
+   - `data/ingresos.csv` (opcional, formato viejo): `mes;tipo;montoArs;detalle` → se cargan como movimientos Ingreso.
+   - `data/prestamos.csv`: `nombre;montoOriginal;tna;sistema;plazoCuotas;fechaPrimeraCuota;ivaInteres;cuotasPagadas;notas`
+     (el cronograma se calcula; si el del banco difiere, pegarlo después desde la pantalla del préstamo).
 
    Separador `;` o `,`. Montos `1.234,56` o `1234.56`. Fechas `DD/MM/AAAA` o `AAAA-MM-DD`. Mes `AAAA-MM` o `MM/AAAA`.
-   TNA `77`, `77%` o `0,77`. `montoArs` no va: se calcula. Ver `data/ejemplo/` como modelo.
+   TNA `38`, `38%` o `0,38`. `ivaInteres`: `sí`/`no`. `montoArs` no va: se calcula. Ver `data/ejemplo/` como modelo.
 2. `npm run db:seed -- --reset` (local). Si alguna fila tiene error no se importa nada y se lista qué corregir.
 3. Para producción: correr lo mismo con `DATABASE_URL` apuntando a Neon (copiarla de Vercel → Storage).
 
@@ -84,3 +91,4 @@ Abrir el dominio en el navegador, entrar con el passcode y:
   cambiar `APP_PASSCODE` cierra todas las sesiones.
 - El service worker (`public/sw.js`) no cachea datos a propósito: los números siempre vienen del servidor.
 - Next quedó en 16.4.6 (16.4.0, la de app-entrenamiento, tiene advisories críticas de seguridad).
+- Las rutas de la v1 (`/inicio`, `/deuda`, `/plan`, `/ingresos`) redirigen a las nuevas (`next.config.ts`).

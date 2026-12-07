@@ -4,7 +4,12 @@
 //   npm run db:seed -- --dir data/otro   → otra carpeta
 //   npm run db:seed -- --reset           → borra todo antes de importar
 //
-// Archivos (todos opcionales): movimientos.csv, deuda.csv, ingresos.csv.
+// Archivos (todos opcionales):
+//   movimientos.csv  fecha;mesResumen;[clase];detalle;categoria;tipo;medioPago;moneda;monto;tipoCambio;cuotaN;cuotasTotales;fuente
+//                    Sin columna clase, se deduce de la categoría (Ingreso Fijo → Ingreso, S&P500 → Ahorro…).
+//   ingresos.csv     mes;tipo;montoArs;detalle   (formato viejo: se carga como movimientos de clase Ingreso)
+//   prestamos.csv    nombre;montoOriginal;tna;sistema;plazoCuotas;fechaPrimeraCuota;ivaInteres;cuotasPagadas;notas
+//                    El cronograma se calcula. Las cuotas ya pagadas no generan gastos (ya están en el histórico).
 // Separador "," o ";" (se detecta solo). Montos en formato AR o US. Fechas AAAA-MM-DD o DD/MM/AAAA.
 // Valida TODO antes de escribir: si una fila tiene error, no se importa nada y se lista qué corregir.
 //
@@ -15,7 +20,8 @@ import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { randomUUID } from "node:crypto";
 import pg from "pg";
-import { validarMovimiento, matchCatalogo, TIPOS, TIPOS_DEUDA, SIN_CATEGORIZAR } from "../lib/dominio.ts";
+import { validarMovimiento, matchCatalogo, TIPOS, SISTEMAS_AMORTIZACION, SIN_CATEGORIZAR, type MovimientoData } from "../lib/dominio.ts";
+import { generarCronograma, type Sistema } from "../lib/prestamos.ts";
 import { parseMonto } from "../lib/numeros.ts";
 import { isMes, isFechaIso } from "../lib/meses.ts";
 
@@ -79,23 +85,26 @@ function mes(raw: string): string {
   return fecha(s).slice(0, 7);
 }
 
-// ─── Main ───────────────────────────────────────────────────
+// ─── Lectura y validación ───────────────────────────────────
 
 const args = process.argv.slice(2);
 const reset = args.includes("--reset");
 const dirArg = args.includes("--dir") ? args[args.indexOf("--dir") + 1] : null;
-const dir = dirArg ?? (["movimientos.csv", "deuda.csv", "ingresos.csv"].some((f) => existsSync(join("data", f))) ? "data" : join("data", "ejemplo"));
+const ARCHIVOS = ["movimientos.csv", "ingresos.csv", "prestamos.csv"];
+const dir = dirArg ?? (ARCHIVOS.some((f) => existsSync(join("data", f))) ? "data" : join("data", "ejemplo"));
 const leer = (f: string) => (existsSync(join(dir, f)) ? parseCsv(readFileSync(join(dir, f), "utf8")) : null);
 
 const errores: string[] = [];
+const movs: MovimientoData[] = [];
 
-const movs = (leer("movimientos.csv") ?? []).map((r, i) => {
+(leer("movimientos.csv") ?? []).forEach((r, i) => {
   const v = validarMovimiento({
     fecha: fecha(r.fecha ?? ""),
     mesResumen: mes(r.mesResumen ?? ""),
+    clase: r.clase || null,
     detalle: r.detalle,
     categoria: r.categoria,
-    tipo: r.tipo,
+    tipo: r.tipo || null,
     medioPago: r.medioPago,
     moneda: r.moneda,
     monto: r.monto,
@@ -104,46 +113,58 @@ const movs = (leer("movimientos.csv") ?? []).map((r, i) => {
     cuotasTotales: r.cuotasTotales,
     fuente: r.fuente,
   });
-  if ("error" in v) {
-    errores.push(`movimientos.csv fila ${i + 2}: ${v.error}`);
-    return null;
-  }
-  return v.data;
+  if ("error" in v) errores.push(`movimientos.csv fila ${i + 2}: ${v.error}`);
+  else movs.push(v.data);
 });
 
-const deudas = (leer("deuda.csv") ?? []).map((r, i) => {
-  const err = (m: string) => (errores.push(`deuda.csv fila ${i + 2}: ${m}`), null);
-  if (!r.acreedor) return err("falta acreedor");
-  const opt = (k: string) => (r[k] ? parseMonto(r[k]) : null);
-  for (const k of ["saldoArs", "saldoUsd", "cuotaMinima"]) if (r[k] && parseMonto(r[k]) == null) return err(`${k} inválido`);
-  // TNA: acepta 0,77 · 77 · 77% (más de 1 se interpreta como porcentaje).
-  const tnaRaw = (r.tna ?? "").replace("%", "").trim();
-  let tna = tnaRaw ? parseMonto(tnaRaw) : null;
-  if (tnaRaw && tna == null) return err("tna inválida");
-  if (tna != null && Number(tna) > 1) tna = (Number(tna) / 100).toFixed(4);
-  const fin = r.fechaFinEstimada ? fecha(r.fechaFinEstimada) : null;
-  if (fin && !isFechaIso(fin)) return err("fechaFinEstimada inválida");
-  return {
-    acreedor: r.acreedor,
-    tipoDeuda: matchCatalogo(TIPOS_DEUDA, r.tipoDeuda) ?? "A confirmar",
-    saldoArs: opt("saldoArs"),
-    saldoUsd: opt("saldoUsd"),
-    tna,
-    cuotaMinima: opt("cuotaMinima"),
-    cuotasRestantes: r.cuotasRestantes ? Number(r.cuotasRestantes) : null,
-    fechaFinEstimada: fin,
-    notas: r.notas || null,
-  };
-});
-
-const ingresos = (leer("ingresos.csv") ?? []).map((r, i) => {
+(leer("ingresos.csv") ?? []).forEach((r, i) => {
   const m = mes(r.mes ?? "");
   const tipo = matchCatalogo(TIPOS, r.tipo) ?? "Fijo";
-  const monto = parseMonto(r.montoArs);
-  if (!isMes(m)) return (errores.push(`ingresos.csv fila ${i + 2}: mes inválido`), null);
-  if (monto == null) return (errores.push(`ingresos.csv fila ${i + 2}: montoArs inválido`), null);
-  return { mes: m, tipo, montoArs: monto, detalle: r.detalle || null };
+  if (!isMes(m)) return void errores.push(`ingresos.csv fila ${i + 2}: mes inválido`);
+  const v = validarMovimiento({
+    fecha: `${m}-01`,
+    mesResumen: m,
+    clase: "Ingreso",
+    detalle: r.detalle || "Ingreso",
+    categoria: tipo === "Fijo" ? "Ingreso Fijo" : "Ingreso Variable",
+    tipo,
+    medioPago: "Transferencia",
+    moneda: "ARS",
+    monto: r.montoArs,
+    fuente: "ingresos.csv",
+  });
+  if ("error" in v) errores.push(`ingresos.csv fila ${i + 2}: ${v.error}`);
+  else movs.push(v.data);
 });
+
+type PrestamoSeed = { nombre: string; monto: number; tna: number; sistema: Sistema; plazo: number; fecha: string; iva: boolean; pagadas: number; notas: string | null };
+const prestamos: PrestamoSeed[] = [];
+
+(leer("prestamos.csv") ?? []).forEach((r, i) => {
+  const err = (m: string) => void errores.push(`prestamos.csv fila ${i + 2}: ${m}`);
+  if (!r.nombre) return err("falta nombre");
+  const monto = parseMonto(r.montoOriginal);
+  if (monto == null || Number(monto) <= 0) return err("montoOriginal inválido");
+  // TNA: acepta 0,77 · 77 · 77% (más de 1 se interpreta como porcentaje).
+  const tnaRaw = (r.tna ?? "").replace("%", "").trim();
+  const tnaNum = tnaRaw ? parseMonto(tnaRaw) : "0";
+  if (tnaNum == null) return err("tna inválida");
+  const tna = Number(tnaNum) > 1 ? Number(tnaNum) / 100 : Number(tnaNum);
+  const sistema = matchCatalogo(SISTEMAS_AMORTIZACION, r.sistema || "Francés");
+  if (!sistema) return err(`sistema desconocido (usar ${SISTEMAS_AMORTIZACION.join(", ")})`);
+  const plazo = Number(r.plazoCuotas);
+  if (!Number.isInteger(plazo) || plazo < 1 || plazo > 600) return err("plazoCuotas inválido");
+  const f = fecha(r.fechaPrimeraCuota ?? "");
+  if (!isFechaIso(f)) return err("fechaPrimeraCuota inválida");
+  const pagadas = r.cuotasPagadas ? Number(r.cuotasPagadas) : 0;
+  if (!Number.isInteger(pagadas) || pagadas < 0 || pagadas > plazo) return err("cuotasPagadas inválido");
+  const iva = /^(s[ií]|true|1|x)$/i.test(r.ivaInteres ?? "");
+  prestamos.push({ nombre: r.nombre, monto: Number(monto), tna, sistema, plazo, fecha: f, iva, pagadas, notas: r.notas || null });
+});
+
+if (existsSync(join(dir, "deuda.csv"))) {
+  console.warn("Aviso: deuda.csv es del formato viejo y se ignora. Pasá los préstamos a prestamos.csv.");
+}
 
 console.log(`Carpeta: ${dir}`);
 if (errores.length) {
@@ -151,44 +172,41 @@ if (errores.length) {
   process.exit(1);
 }
 
+// ─── Escritura ──────────────────────────────────────────────
+
 const client = new pg.Client({ connectionString: process.env.DATABASE_URL_UNPOOLED ?? process.env.DATABASE_URL });
 await client.connect();
 try {
   await client.query("BEGIN");
-  const { rows: cuenta } = await client.query(
-    `SELECT (SELECT count(*) FROM "Movimiento") + (SELECT count(*) FROM "Deuda") + (SELECT count(*) FROM "IngresoMensual") AS n`,
-  );
+  const { rows: cuenta } = await client.query(`SELECT (SELECT count(*) FROM "Movimiento") + (SELECT count(*) FROM "Prestamo") AS n`);
   if (Number(cuenta[0].n) > 0 && !reset) {
     throw new Error("La base ya tiene datos. Corré con --reset para reemplazarlos (borra todo).");
   }
-  if (reset) await client.query(`TRUNCATE "Movimiento", "DeudaHistorial", "Deuda", "IngresoMensual"`);
+  if (reset) await client.query(`TRUNCATE "Movimiento", "PagoAnticipado", "CuotaPrestamo", "Prestamo"`);
 
   for (const m of movs) {
-    if (!m) continue;
     await client.query(
-      `INSERT INTO "Movimiento" (id, fecha, "mesResumen", detalle, categoria, tipo, "medioPago", moneda, monto, "tipoCambio", "montoArs", "cuotaN", "cuotasTotales", fuente)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)`,
-      [randomUUID(), m.fecha, m.mesResumen, m.detalle, m.categoria, m.tipo, m.medioPago, m.moneda, m.monto, m.tipoCambio, m.montoArs, m.cuotaN, m.cuotasTotales, m.fuente],
+      `INSERT INTO "Movimiento" (id, fecha, "mesResumen", clase, detalle, categoria, tipo, "medioPago", moneda, monto, "tipoCambio", "montoArs", "cuotaN", "cuotasTotales", fuente)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15)`,
+      [randomUUID(), m.fecha, m.mesResumen, m.clase, m.detalle, m.categoria, m.tipo, m.medioPago, m.moneda, m.monto, m.tipoCambio, m.montoArs, m.cuotaN, m.cuotasTotales, m.fuente],
     );
   }
-  const mesHoy = new Date().toISOString().slice(0, 7);
-  for (const d of deudas) {
-    if (!d) continue;
+  for (const p of prestamos) {
     const id = randomUUID();
     await client.query(
-      `INSERT INTO "Deuda" (id, acreedor, "tipoDeuda", "saldoArs", "saldoUsd", tna, "cuotaMinima", "cuotasRestantes", "fechaFinEstimada", notas, "updatedAt")
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10, now())`,
-      [id, d.acreedor, d.tipoDeuda, d.saldoArs, d.saldoUsd, d.tna, d.cuotaMinima, d.cuotasRestantes, d.fechaFinEstimada, d.notas],
+      `INSERT INTO "Prestamo" (id, nombre, "montoOriginal", tna, sistema, "plazoCuotas", "fechaPrimeraCuota", "ivaInteres", notas, "updatedAt")
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9, now())`,
+      [id, p.nombre, p.monto.toFixed(2), p.tna.toFixed(4), p.sistema, p.plazo, p.fecha, p.iva, p.notas],
     );
-    await client.query(`INSERT INTO "DeudaHistorial" (id, "deudaId", mes, "saldoArs", "saldoUsd", tna) VALUES ($1,$2,$3,$4,$5,$6)`, [
-      randomUUID(), id, mesHoy, d.saldoArs, d.saldoUsd, d.tna,
-    ]);
-  }
-  for (const i of ingresos) {
-    if (!i) continue;
-    await client.query(`INSERT INTO "IngresoMensual" (id, mes, tipo, "montoArs", detalle) VALUES ($1,$2,$3,$4,$5)`, [
-      randomUUID(), i.mes, i.tipo, i.montoArs, i.detalle,
-    ]);
+    const cuotas = generarCronograma({ monto: p.monto, tna: p.tna, sistema: p.sistema, plazo: p.plazo, primerVencimiento: p.fecha, ivaInteres: p.iva });
+    for (const q of cuotas) {
+      const pagada = q.numero <= p.pagadas;
+      await client.query(
+        `INSERT INTO "CuotaPrestamo" (id, "prestamoId", numero, vencimiento, capital, interes, otros, total, pagada, "fechaPago")
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`,
+        [randomUUID(), id, q.numero, q.vencimiento, q.capital.toFixed(2), q.interes.toFixed(2), q.otros.toFixed(2), q.total.toFixed(2), pagada, pagada ? q.vencimiento : null],
+      );
+    }
   }
   await client.query("COMMIT");
 } catch (e) {
@@ -200,7 +218,8 @@ try {
 }
 
 if (!process.exitCode) {
-  const sinCat = movs.filter((m) => m?.categoria === SIN_CATEGORIZAR).length;
-  console.log(`Importados: ${movs.length} movimientos, ${deudas.length} deudas, ${ingresos.length} ingresos.`);
+  const n = (c: string) => movs.filter((m) => m.clase === c).length;
+  const sinCat = movs.filter((m) => m.categoria === SIN_CATEGORIZAR).length;
+  console.log(`Importados: ${n("Gasto")} gastos, ${n("Ingreso")} ingresos, ${n("Ahorro")} de ahorro e inversión, ${prestamos.length} préstamo(s).`);
   if (sinCat) console.log(`Ojo: ${sinCat} movimiento(s) quedaron como "${SIN_CATEGORIZAR}" (categoría vacía o desconocida en el CSV).`);
 }

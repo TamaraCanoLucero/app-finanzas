@@ -9,7 +9,7 @@ export type LoginState = { error?: string };
 function safeNext(value: FormDataEntryValue | null): string {
   const next = typeof value === "string" ? value : "";
   // Solo rutas internas: evita redirecciones abiertas ("//otro-sitio.com").
-  return next.startsWith("/") && !next.startsWith("//") ? next : "/inicio";
+  return next.startsWith("/") && !next.startsWith("//") ? next : "/cargar";
 }
 
 export async function login(_prev: LoginState, formData: FormData): Promise<LoginState> {

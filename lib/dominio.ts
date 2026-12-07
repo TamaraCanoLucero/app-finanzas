@@ -1,32 +1,16 @@
-// Catálogos y validación de movimientos. Sin dependencias de servidor: se usa
-// desde los formularios, las server actions, el seed y los tests.
+// Validación de movimientos. Sin dependencias de servidor: se usa desde los formularios,
+// las server actions, el seed y los tests.
 
 import { isFechaIso, isMes, addMeses } from "./meses.ts";
 import { calcularMontoArs, parseMonto } from "./numeros.ts";
+import { buscarCategoria, CLASES, SIN_CATEGORIZAR, type Clase } from "./categorias.ts";
 
-export const CATEGORIAS = [
-  "Servicios e Impuestos",
-  "Vivienda",
-  "Transporte",
-  "Salud",
-  "Limpieza",
-  "Alimentación",
-  "Indumentaria",
-  "Cuidado Personal",
-  "Entretenimiento y salidas",
-  "Extras",
-  "Miscelaneo",
-  "Extraordinarios",
-  "Gastos Financieros",
-  "Uma",
-  "Sin Categorizar",
-] as const;
-export const SIN_CATEGORIZAR = "Sin Categorizar";
+export { SIN_CATEGORIZAR };
 
 export const TIPOS = ["Fijo", "Variable"] as const;
-export const MEDIOS_PAGO = ["Crédito", "Débito", "Transferencia", "Efectivo", "Débito Automático"] as const;
+export const MEDIOS_PAGO = ["Débito", "Crédito", "Transferencia", "Efectivo", "Débito Automático"] as const;
 export const MONEDAS = ["ARS", "USD"] as const;
-export const TIPOS_DEUDA = ["Tarjeta de crédito", "Préstamo personal", "Informal", "A confirmar"] as const;
+export const SISTEMAS_AMORTIZACION = ["Francés", "Alemán", "Americano", "Otro"] as const;
 
 export type Moneda = (typeof MONEDAS)[number];
 
@@ -40,19 +24,35 @@ export function matchCatalogo<T extends readonly string[]>(catalogo: T, raw: unk
 }
 
 /**
- * Regla de negocio #4: ninguna categoría queda vacía. Vacía o desconocida → "Sin Categorizar".
- * (En el Excel, las vacías hacían desaparecer gastos de los totales.)
+ * Resuelve clase + categoría. Regla de negocio #4: ningún gasto queda sin categoría.
+ *  - Si no viene la clase, se deduce de la categoría (así el CSV del Excel, que mezcla todo, se importa bien).
+ *  - Gasto con categoría vacía o desconocida → "Sin Categorizar".
+ *  - Ingreso sin categoría → "Ingreso Variable".
+ *  - Ahorro sin categoría → error (hay que decir dónde se invirtió).
  */
+export function resolverCategoria(claseRaw: unknown, categoriaRaw: unknown): { clase: Clase; categoria: string } | { error: string } {
+  const cat = buscarCategoria(categoriaRaw);
+  const claseIn = matchCatalogo(CLASES, claseRaw);
+  const clase: Clase = claseIn ?? cat?.clase ?? "Gasto";
+  if (cat && cat.clase === clase) return { clase, categoria: cat.nombre };
+  if (clase === "Gasto") return { clase, categoria: SIN_CATEGORIZAR };
+  if (clase === "Ingreso") return { clase, categoria: "Ingreso Variable" };
+  return { error: "Elegí en qué se invirtió o ahorró" };
+}
+
+/** Compatibilidad: categoría de gasto normalizada. */
 export function normalizarCategoria(raw: unknown): string {
-  return matchCatalogo(CATEGORIAS, raw) ?? SIN_CATEGORIZAR;
+  const r = resolverCategoria("Gasto", raw);
+  return "categoria" in r ? r.categoria : SIN_CATEGORIZAR;
 }
 
 export type MovimientoInput = {
   fecha: string;
   mesResumen: string;
+  clase?: string | null;
   detalle: string;
   categoria?: string | null;
-  tipo: string;
+  tipo?: string | null;
   medioPago: string;
   moneda: string;
   monto: string;
@@ -65,6 +65,7 @@ export type MovimientoInput = {
 export type MovimientoData = {
   fecha: string;
   mesResumen: string;
+  clase: Clase;
   detalle: string;
   categoria: string;
   tipo: string;
@@ -87,23 +88,27 @@ function entero(v: unknown): number | null | "invalido" {
 export function validarMovimiento(input: MovimientoInput): { data: MovimientoData } | { error: string } {
   const fecha = String(input.fecha ?? "").trim();
   if (!isFechaIso(fecha)) return { error: "Fecha inválida" };
-  const mesResumen = String(input.mesResumen ?? "").trim();
+  const mesResumen = String(input.mesResumen ?? "").trim() || fecha.slice(0, 7);
   if (!isMes(mesResumen)) return { error: "Mes de resumen inválido (AAAA-MM)" };
   const detalle = String(input.detalle ?? "").trim().slice(0, 300);
   if (!detalle) return { error: "Falta el detalle" };
-  const tipo = matchCatalogo(TIPOS, input.tipo);
-  if (!tipo) return { error: "Tipo inválido (Fijo o Variable)" };
+
+  const cc = resolverCategoria(input.clase, input.categoria);
+  if ("error" in cc) return cc;
+
+  const tipo = matchCatalogo(TIPOS, input.tipo) ?? buscarCategoria(cc.categoria)?.tipoDefault ?? "Variable";
   const medioPago = matchCatalogo(MEDIOS_PAGO, input.medioPago);
   if (!medioPago) return { error: "Medio de pago inválido" };
   const moneda = matchCatalogo(MONEDAS, String(input.moneda ?? "").toUpperCase());
   if (!moneda) return { error: "Moneda inválida (ARS o USD)" };
   const monto = parseMonto(input.monto);
   if (monto == null) return { error: "Monto inválido" };
+  if (Number(monto) === 0) return { error: "El monto no puede ser 0" };
 
   let tipoCambio: string | null = null;
   if (moneda === "USD") {
     tipoCambio = parseMonto(input.tipoCambio ?? null);
-    if (tipoCambio == null || Number(tipoCambio) <= 0) return { error: "Un gasto en USD necesita tipo de cambio" };
+    if (tipoCambio == null || Number(tipoCambio) <= 0) return { error: "En dólares hace falta el tipo de cambio" };
   }
 
   const cuotaN = entero(input.cuotaN);
@@ -117,15 +122,16 @@ export function validarMovimiento(input: MovimientoInput): { data: MovimientoDat
     data: {
       fecha,
       mesResumen,
+      clase: cc.clase,
       detalle,
-      categoria: normalizarCategoria(input.categoria),
+      categoria: cc.categoria,
       tipo,
       medioPago,
       moneda,
       monto,
       tipoCambio,
       montoArs: calcularMontoArs(monto, moneda, tipoCambio),
-      cuotaN,
+      cuotaN: cuotasTotales && cuotaN == null ? 1 : cuotaN,
       cuotasTotales,
       fuente: String(input.fuente ?? "").trim().slice(0, 200) || null,
     },

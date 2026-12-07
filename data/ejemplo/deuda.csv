@@ -1,4 +1,0 @@
-acreedor;tipoDeuda;saldoArs;saldoUsd;tna;cuotaMinima;cuotasRestantes;fechaFinEstimada;notas
-Tarjeta Visa (ejemplo);Tarjeta de crédito;1.250.000;;77%;180.000;;;Datos de ejemplo
-Préstamo banco (ejemplo);Préstamo personal;2.400.000;;55%;160.000;24;;Datos de ejemplo
-Familiar (ejemplo);Informal;;800;0;;;;Datos de ejemplo

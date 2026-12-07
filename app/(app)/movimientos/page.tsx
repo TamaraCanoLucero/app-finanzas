@@ -1,12 +1,13 @@
 import { Suspense } from "react";
 import type { Metadata } from "next";
+import Link from "next/link";
 import { connection } from "next/server";
 import { getMesesConDatos, getMovimientos, getUltimoTipoCambio } from "@/lib/queries";
-import { CATEGORIAS, MONEDAS } from "@/lib/dominio";
-import { hoyIso, isMes, mesActual, mesLargo } from "@/lib/meses";
+import { MONEDAS } from "@/lib/dominio";
+import { CATEGORIAS_POR_CLASE, CLASE_LABEL, CLASES, NOMBRES_CATEGORIAS } from "@/lib/categorias";
+import { isMes, mesActual, mesLargo } from "@/lib/meses";
 import { pesos } from "@/lib/format";
 import { Filtros } from "@/components/Filtros";
-import { NuevoMovimiento } from "./NuevoMovimiento";
 import { MovimientosList } from "./MovimientosList";
 
 export const metadata: Metadata = { title: "Movimientos" };
@@ -14,8 +15,15 @@ export const metadata: Metadata = { title: "Movimientos" };
 export default function MovimientosPage({ searchParams }: PageProps<"/movimientos">) {
   return (
     <>
-      <h1 className="page-title">Movimientos</h1>
-      <p className="sub">Cada gasto cuenta en el mes del resumen en que se paga, no en el de la compra.</p>
+      <div className="row" style={{ justifyContent: "space-between", marginBottom: 4 }}>
+        <h1 className="page-title" style={{ margin: 0 }}>
+          Movimientos
+        </h1>
+        <Link href="/cargar" className="btn-secondary">
+          ＋ Cargar
+        </Link>
+      </div>
+      <p className="sub">Cada movimiento cuenta en el mes del resumen en que se paga, no en el de la compra.</p>
       <Suspense fallback={<p className="empty">Cargando…</p>}>
         <Contenido searchParams={searchParams} />
       </Suspense>
@@ -31,22 +39,22 @@ async function Contenido({ searchParams }: { searchParams: PageProps<"/movimient
   const actual = mesActual();
   const mesParam = one(sp.mes);
   const mes = mesParam === "todos" ? "" : isMes(mesParam) ? mesParam : actual;
-  const categoria = (CATEGORIAS as readonly string[]).includes(one(sp.categoria)) ? one(sp.categoria) : "";
+  const clase = (CLASES as readonly string[]).includes(one(sp.clase)) ? one(sp.clase) : "";
+  const categoria = NOMBRES_CATEGORIAS.includes(one(sp.categoria)) ? one(sp.categoria) : "";
   const moneda = (MONEDAS as readonly string[]).includes(one(sp.moneda)) ? one(sp.moneda) : "";
 
   const [rows, meses, ultimoTc] = await Promise.all([
-    getMovimientos({ mes, categoria, moneda }),
+    getMovimientos({ mes, clase, categoria, moneda }),
     getMesesConDatos(),
     getUltimoTipoCambio(),
   ]);
   const opcionesMes = [...new Set([actual, ...meses, ...(mes ? [mes] : [])])].sort().reverse();
-  const total = rows.reduce((s, r) => s + r.montoArs, 0);
+  const suma = (cl: string) => rows.filter((r) => r.clase === cl).reduce((s, r) => s + r.montoArs, 0);
   const sinCat = rows.filter((r) => r.categoria === "Sin Categorizar").length;
+  const catsFiltro = clase ? CATEGORIAS_POR_CLASE[clase as keyof typeof CATEGORIAS_POR_CLASE] : CATEGORIAS_POR_CLASE.Gasto.concat(CATEGORIAS_POR_CLASE.Ingreso, CATEGORIAS_POR_CLASE.Ahorro);
 
   return (
     <>
-      <NuevoMovimiento hoy={hoyIso()} ultimoTc={ultimoTc} />
-
       <Filtros
         filtros={[
           {
@@ -56,10 +64,16 @@ async function Contenido({ searchParams }: { searchParams: PageProps<"/movimient
             options: [{ value: "todos", label: "Todos los meses" }, ...opcionesMes.map((m) => ({ value: m, label: mesLargo(m) }))],
           },
           {
+            name: "clase",
+            label: "Clase",
+            value: clase,
+            options: [{ value: "", label: "Todo" }, ...CLASES.map((c) => ({ value: c, label: CLASE_LABEL[c] }))],
+          },
+          {
             name: "categoria",
             label: "Categoría",
             value: categoria,
-            options: [{ value: "", label: "Todas las categorías" }, ...CATEGORIAS.map((c) => ({ value: c, label: c }))],
+            options: [{ value: "", label: "Todas las categorías" }, ...catsFiltro.map((c) => ({ value: c.nombre, label: c.nombre }))],
           },
           {
             name: "moneda",
@@ -70,19 +84,26 @@ async function Contenido({ searchParams }: { searchParams: PageProps<"/movimient
         ]}
       />
 
-      <div className="kpis" style={{ gridTemplateColumns: "repeat(2, minmax(0,1fr))" }}>
+      <div className="kpis">
         <div className="kpi">
-          <small>Total en pesos</small>
-          <strong>{pesos(total)}</strong>
+          <small>Gastos</small>
+          <strong>{pesos(suma("Gasto"))}</strong>
         </div>
         <div className="kpi">
-          <small>Movimientos</small>
-          <strong>
-            {rows.length}
-            {sinCat > 0 && <span className="tag warn" style={{ marginLeft: 6 }}>{sinCat} sin categoría</span>}
-          </strong>
+          <small>Ingresos</small>
+          <strong>{pesos(suma("Ingreso"))}</strong>
+        </div>
+        <div className="kpi">
+          <small>Ahorro</small>
+          <strong>{pesos(suma("Ahorro"))}</strong>
         </div>
       </div>
+      {sinCat > 0 && (
+        <p className="alert info">
+          {sinCat === 1 ? "Hay 1 movimiento" : `Hay ${sinCat} movimientos`} sin categoría.{" "}
+          <Link href={`/movimientos?mes=${mes || "todos"}&categoria=Sin+Categorizar`}>Revisarlos</Link>
+        </p>
+      )}
 
       <MovimientosList rows={rows} ultimoTc={ultimoTc} />
     </>
