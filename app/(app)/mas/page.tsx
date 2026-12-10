@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import Link from "next/link";
 import { CATEGORIAS_POR_CLASE, CLASE_LABEL, CLASES } from "@/lib/categorias";
 import { cerrarSesion } from "./actions";
 import { Importar } from "./Importar";
@@ -19,11 +20,21 @@ export default function MasPage() {
       <section className="card card-pad" style={{ marginBottom: 16 }}>
         <h2 style={{ fontSize: "1rem", margin: "0 0 4px" }}>Descargar en Excel</h2>
         <p className="sub" style={{ marginBottom: 10 }}>
-          Todo en un .xlsx: movimientos, resumen mensual, gastos por categoría y mes, préstamos con su cronograma y pagos anticipados.
+          Todo en un .xlsx: movimientos, resumen mensual, gastos por categoría y mes, presupuesto vs. real, préstamos con su cronograma y pagos anticipados.
         </p>
         <a href="/api/export" className="btn-primary" download>
           ⬇ Descargar Excel
         </a>
+      </section>
+
+      <section className="card card-pad" style={{ marginBottom: 16 }}>
+        <h2 style={{ fontSize: "1rem", margin: "0 0 4px" }}>Presupuesto mensual</h2>
+        <p className="sub" style={{ marginBottom: 10 }}>
+          Cuánto pensás gastar por mes en cada categoría. Los desvíos se ven en Resumen y al cargar un gasto.
+        </p>
+        <Link href="/resumen/presupuesto" className="btn-secondary">
+          Editar presupuesto
+        </Link>
       </section>
 
       <Importar />

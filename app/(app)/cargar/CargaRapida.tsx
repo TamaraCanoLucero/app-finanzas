@@ -7,6 +7,7 @@ import { addMeses, mesLargo } from "@/lib/meses";
 import { parseMonto } from "@/lib/numeros";
 import { pesos } from "@/lib/format";
 import type { Sugerencia } from "@/lib/queries";
+import { vigente, type PresupuestoDef } from "@/lib/presupuesto";
 import { deshacerRegistro, registrarMovimiento } from "../movimientos/actions";
 
 type Props = {
@@ -16,6 +17,9 @@ type Props = {
   ultimoMedio: string;
   sugerencias: Sugerencia[];
   usoCategorias: Record<string, number>;
+  presupuestos: PresupuestoDef[];
+  /** Gasto ya cargado por mes y categoría (sin pagos anticipados), para el aviso de presupuesto. */
+  gastado: Record<string, Record<string, number>>;
 };
 
 /** Con tarjeta de crédito, lo que se compra este mes se paga en el resumen del mes siguiente. */
@@ -26,7 +30,7 @@ function mesSugerido(fecha: string, medio: string): string {
 
 const MEDIO_DEFAULT: Record<Clase, string> = { Gasto: "Débito", Ingreso: "Transferencia", Ahorro: "Transferencia" };
 
-export function CargaRapida({ hoy, ayer, ultimoTc, ultimoMedio, sugerencias, usoCategorias }: Props) {
+export function CargaRapida({ hoy, ayer, ultimoTc, ultimoMedio, sugerencias, usoCategorias, presupuestos, gastado }: Props) {
   const [clase, setClase] = useState<Clase>("Gasto");
   const [monto, setMonto] = useState("");
   const [moneda, setMoneda] = useState<"ARS" | "USD">("ARS");
@@ -44,6 +48,7 @@ export function CargaRapida({ hoy, ayer, ultimoTc, ultimoMedio, sugerencias, uso
   const [error, setError] = useState<string | null>(null);
   const [toast, setToast] = useState<{ texto: string; ids: string[] } | null>(null);
   const [pending, start] = useTransition();
+  const [hover, setHover] = useState<{ nombre: string; top: number } | null>(null);
   const montoRef = useRef<HTMLInputElement>(null);
   const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -64,6 +69,8 @@ export function CargaRapida({ hoy, ayer, ultimoTc, ultimoMedio, sugerencias, uso
   const tcNum = Number(parseMonto(tc) ?? NaN);
   const equivalente = moneda === "USD" && montoNum && tcNum ? montoNum * tcNum : null;
   const nCuotas = Number(cuotas) || 0;
+  const tope = clase === "Gasto" && categoria ? vigente(presupuestos, categoria, mesResumen) : 0;
+  const llevas = categoria ? (gastado[mesResumen]?.[categoria] ?? 0) : 0;
   const detallesLista = useMemo(() => sugerencias.filter((s) => s.clase === clase).map((s) => s.detalle), [sugerencias, clase]);
 
   function cambiarClase(c: Clase) {
@@ -196,7 +203,7 @@ export function CargaRapida({ hoy, ayer, ultimoTc, ultimoMedio, sugerencias, uso
         </datalist>
       </div>
 
-      <div className="field">
+      <div className="field" style={{ position: "relative" }} onMouseLeave={() => setHover(null)}>
         <div className="chip-grid" role="group" aria-label="Categoría">
           {cats.map((c) => (
             <button
@@ -204,6 +211,18 @@ export function CargaRapida({ hoy, ayer, ultimoTc, ultimoMedio, sugerencias, uso
               type="button"
               className="cat-chip"
               aria-pressed={categoria === c.nombre}
+              aria-describedby={hover?.nombre === c.nombre ? "cat-tip" : undefined}
+              // Con mouse (o teclado), el detalle de la categoría aparece al posarse, sin clic.
+              onPointerEnter={(e) => {
+                if (e.pointerType !== "mouse") return;
+                const b = e.currentTarget;
+                setHover({ nombre: c.nombre, top: b.offsetTop + b.offsetHeight + 4 });
+              }}
+              onFocus={(e) => {
+                const b = e.currentTarget;
+                if (b.matches(":focus-visible")) setHover({ nombre: c.nombre, top: b.offsetTop + b.offsetHeight + 4 });
+              }}
+              onBlur={() => setHover(null)}
               onClick={() => {
                 setCategoria(categoria === c.nombre ? null : c.nombre);
                 setCatTocada(true);
@@ -215,6 +234,14 @@ export function CargaRapida({ hoy, ayer, ultimoTc, ultimoMedio, sugerencias, uso
             </button>
           ))}
         </div>
+        {hover && (
+          <div id="cat-tip" role="tooltip" className="cat-tip" style={{ top: hover.top }}>
+            <strong>
+              {infoCategoria(hover.nombre)?.emoji} {hover.nombre}
+            </strong>
+            {infoCategoria(hover.nombre)?.descripcion}
+          </div>
+        )}
         <p className="hint">
           {info
             ? info.descripcion
@@ -224,6 +251,12 @@ export function CargaRapida({ hoy, ayer, ultimoTc, ultimoMedio, sugerencias, uso
                 ? "Si no elegís, queda como Ingreso Variable."
                 : "Elegí dónde pusiste la plata. Los pagos anticipados de préstamos se cargan en Préstamos."}
         </p>
+        {tope > 0 && (
+          <p className={`hint pres-hint ${llevas > tope ? "est-pasado" : llevas >= tope * 0.85 ? "est-cerca" : "est-ok"}`}>
+            Presupuesto de {mesLargo(mesResumen)}: llevás <strong>{pesos(llevas)}</strong> de {pesos(tope)} ·{" "}
+            {llevas > tope ? `te pasaste ${pesos(llevas - tope)}` : `te quedan ${pesos(tope - llevas)}`}
+          </p>
+        )}
       </div>
 
       <div className="field">

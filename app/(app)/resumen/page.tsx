@@ -1,7 +1,7 @@
 import { Suspense } from "react";
 import type { Metadata } from "next";
 import { connection } from "next/server";
-import { getPorCategoriaMes, getTotalesPorMes } from "@/lib/queries";
+import { getAnticipadosPorMes, getGastoReal, getPorCategoriaMes, getPresupuestos, getTotalesPorMes } from "@/lib/queries";
 import { mesActual } from "@/lib/meses";
 import { Dashboard } from "./Dashboard";
 
@@ -21,6 +21,21 @@ export default function ResumenPage() {
 
 async function Contenido() {
   await connection();
-  const [totales, catMes] = await Promise.all([getTotalesPorMes(), getPorCategoriaMes()]);
-  return <Dashboard totales={totales} catMes={catMes} mesInicial={mesActual()} />;
+  const [totales, catMes, presupuestos, gastoReal, anticipados] = await Promise.all([
+    getTotalesPorMes(),
+    getPorCategoriaMes(),
+    getPresupuestos(),
+    getGastoReal(),
+    getAnticipadosPorMes(),
+  ]);
+  return (
+    <Dashboard
+      totales={totales}
+      catMes={catMes}
+      mesInicial={mesActual()}
+      presupuestos={presupuestos}
+      gastoReal={gastoReal}
+      anticipados={anticipados}
+    />
+  );
 }

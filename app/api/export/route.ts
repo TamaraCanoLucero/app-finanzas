@@ -3,9 +3,10 @@ import { connection } from "next/server";
 import ExcelJS from "exceljs";
 import { db, num } from "@/lib/db";
 import { SESSION_COOKIE, isValidSession } from "@/lib/auth";
-import { fromDbDate, hoyIso } from "@/lib/meses";
+import { fromDbDate, hoyIso, mesActual } from "@/lib/meses";
+import { presupuestoDelMes, rangoMeses } from "@/lib/presupuesto";
 import { CATEGORIAS, CLASE_LABEL, type Clase } from "@/lib/categorias";
-import { getTotalesPorMes } from "@/lib/queries";
+import { getGastoReal, getPresupuestos, getTotalesPorMes } from "@/lib/queries";
 
 const PESOS = '"$"#,##0.00;[Red]-"$"#,##0.00';
 const PCT = "0.0%";
@@ -36,13 +37,15 @@ export async function GET() {
     return new Response("No autorizado", { status: 401 });
   }
 
-  const [movs, totales, prestamos] = await Promise.all([
+  const [movs, totales, prestamos, presupuestos, gastoReal] = await Promise.all([
     db.movimiento.findMany({ orderBy: [{ mesResumen: "asc" }, { fecha: "asc" }, { createdAt: "asc" }] }),
     getTotalesPorMes(),
     db.prestamo.findMany({
       include: { cuotas: { orderBy: { numero: "asc" } }, pagos: { orderBy: { fecha: "asc" } } },
       orderBy: { createdAt: "asc" },
     }),
+    getPresupuestos(),
+    getGastoReal(),
   ]);
 
   const wb = new ExcelJS.Workbook();
@@ -193,6 +196,28 @@ export async function GET() {
         ahorrado: x.interesAhorrado == null ? null : num(x.interesAhorrado),
         notas: x.notas,
       });
+    }
+  }
+
+  // 4b. Presupuesto vs. real (sin pagos anticipados de préstamos)
+  if (presupuestos.length > 0) {
+    const wsPr = hoja(wb, "Presupuesto vs real", [
+      { header: "Mes", key: "mes", width: 10 },
+      { header: "Categoría", key: "categoria", width: 26 },
+      { header: "Presupuesto", key: "presupuesto", width: 16, fmt: PESOS },
+      { header: "Real", key: "real", width: 16, fmt: PESOS },
+      { header: "Desvío (+ = te pasaste)", key: "desvio", width: 22, fmt: PESOS },
+      { header: "% usado", key: "uso", width: 10, fmt: "0%" },
+    ]);
+    const real = new Map(gastoReal.map((g) => [`${g.mes}|${g.categoria}`, g.total]));
+    const desde = presupuestos.map((p) => p.desdeMes).sort()[0];
+    const ultimoConDatos = gastoReal.map((g) => g.mes).sort().at(-1) ?? desde;
+    const hasta = [mesActual(), ultimoConDatos].sort().at(-1)!;
+    for (const mes of rangoMeses(desde, hasta)) {
+      for (const [categoria, pres] of presupuestoDelMes(presupuestos, mes)) {
+        const r = real.get(`${mes}|${categoria}`) ?? 0;
+        wsPr.addRow({ mes, categoria, presupuesto: pres, real: r, desvio: r - pres, uso: r / pres });
+      }
     }
   }
 

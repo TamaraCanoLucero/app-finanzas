@@ -11,11 +11,15 @@ acceso con un passcode, deploy en Vercel desde GitHub.
 
 - **Cargar** (`/cargar`, pantalla de inicio): alta en pocos toques. Gasto / Ingreso / Ahorro e inversión, monto
   grande con ARS/US$, detalle con sugerencias (si ya lo cargaste antes, completa categoría y medio), categorías como
-  botones ordenadas por uso y con su descripción, fecha Hoy/Ayer. Con crédito el mes de resumen pasa al siguiente y
+  botones ordenadas por uso y con su descripción (con mouse aparece al pasar por encima), fecha Hoy/Ayer.
+  Si la categoría tiene presupuesto, muestra cuánto llevás y cuánto te queda en ese mes de resumen. Con crédito el mes de resumen pasa al siguiente y
   una compra en cuotas genera todas las cuotas. Después de guardar aparece "Deshacer".
 - **Movimientos** (`/movimientos`): lista filtrable por mes/clase/categoría/moneda (en la URL), edición inline.
 - **Resumen** (`/resumen`): filtros Año/Mes, ingresos, gastos, ahorro e inversión y lo que queda sin asignar;
-  barras y torta por categoría, evolución mensual y de una categoría. Tabla con los mismos números.
+  presupuesto vs. real (desvío por categoría y acumulado del año), barras y torta por categoría, evolución mensual y
+  de una categoría. Tabla con los mismos números.
+- **Presupuesto** (`/resumen/presupuesto`): monto mensual por categoría de gasto. Rige desde el mes elegido hasta que
+  se cambie, así editarlo no reescribe los desvíos pasados. Puede completarse con el promedio de los últimos 3 meses.
 - **Préstamos** (`/prestamos`): cada préstamo con monto original, TNA, sistema (francés, alemán, americano) y
   cronograma completo (calculado o pegado del banco). Marcar una cuota como pagada la registra sola como gasto en
   "Gastos Financieros". El pago anticipado simula cuánto interés te ahorrás (reducir plazo vs. reducir cuota) y
@@ -33,6 +37,9 @@ acceso con un passcode, deploy en Vercel desde GitHub.
    Catálogo y descripciones de categorías → `lib/categorias.ts` (para agregar una categoría alcanza con tocar ahí).
 5. Cronogramas y pagos anticipados se calculan en centavos enteros → `lib/prestamos.ts`.
    Las cuotas marcadas como pagadas al crear un préstamo no generan gastos (ya están en el histórico del Excel).
+6. Presupuesto vs. real → `lib/presupuesto.ts`. El "real" son los gastos del `mesResumen` (con cuotas de tarjeta
+   y de préstamos) sin los pagos anticipados, que son voluntarios y se muestran aparte. Verde hasta 85%, ámbar
+   hasta 100%, rojo pasado.
 
 ## Desarrollo local
 

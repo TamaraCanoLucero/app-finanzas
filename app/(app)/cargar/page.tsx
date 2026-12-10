@@ -3,8 +3,8 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { connection } from "next/server";
 import { db } from "@/lib/db";
-import { getSugerencias, getTotalesPorMes, getUltimoTipoCambio, getUltimosCargados } from "@/lib/queries";
-import { hoyIso, mesActual, mesLargo } from "@/lib/meses";
+import { getGastoReal, getPresupuestos, getSugerencias, getTotalesPorMes, getUltimoTipoCambio, getUltimosCargados } from "@/lib/queries";
+import { addMeses, hoyIso, mesActual, mesLargo } from "@/lib/meses";
 import { infoCategoria } from "@/lib/categorias";
 import { pesos } from "@/lib/format";
 import { CargaRapida } from "./CargaRapida";
@@ -25,7 +25,7 @@ async function Contenido() {
   const ayer = new Date(Date.parse(`${hoy}T12:00:00Z`) - 86_400_000).toISOString().slice(0, 10);
   const mes = mesActual();
 
-  const [ultimoTc, sugerencias, ultimos, totales, uso, ultimoGasto] = await Promise.all([
+  const [ultimoTc, sugerencias, ultimos, totales, uso, ultimoGasto, presupuestos, gastoReal] = await Promise.all([
     getUltimoTipoCambio(),
     getSugerencias(),
     getUltimosCargados(5),
@@ -36,7 +36,12 @@ async function Contenido() {
       orderBy: { createdAt: "desc" },
       select: { medioPago: true },
     }),
+    getPresupuestos(),
+    // Lo que se puede estar cargando: del mes pasado a los próximos (tarjeta = mes siguiente).
+    getGastoReal({ desde: addMeses(mes, -2), hasta: addMeses(mes, 3) }),
   ]);
+  const gastado: Record<string, Record<string, number>> = {};
+  for (const g of gastoReal) (gastado[g.mes] ??= {})[g.categoria] = g.total;
   const usoCategorias = Object.fromEntries(uso.map((u) => [u.categoria, u._count]));
   const esteMes = totales.find((t) => t.mes === mes);
 
@@ -60,6 +65,8 @@ async function Contenido() {
         ultimoMedio={ultimoGasto?.medioPago ?? "Débito"}
         sugerencias={sugerencias}
         usoCategorias={usoCategorias}
+        presupuestos={presupuestos}
+        gastado={gastado}
       />
 
       {ultimos.length > 0 && (

@@ -88,3 +88,17 @@ model PagoAnticipado {
   createdAt       DateTime    @default(now())
   movimiento      Movimiento?
 }
+
+// Presupuesto mensual por categoría de gasto. Rige desde `desdeMes` hasta que se cargue
+// otro más nuevo para la misma categoría: así, cambiarlo no reescribe los desvíos pasados.
+// monto = 0 → desde ese mes la categoría no tiene presupuesto.
+model Presupuesto {
+  id        String   @id @default(cuid())
+  categoria String
+  desdeMes  String // "AAAA-MM"
+  monto     Decimal  @db.Decimal(18, 2)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([categoria, desdeMes])
+}

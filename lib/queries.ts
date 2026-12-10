@@ -2,6 +2,7 @@ import "server-only";
 import { db, num } from "@/lib/db";
 import { fromDbDate } from "@/lib/meses";
 import type { CuotaCalc, Sistema } from "@/lib/prestamos";
+import type { PresupuestoDef } from "@/lib/presupuesto";
 
 // ─── Movimientos ────────────────────────────────────────────
 
@@ -253,4 +254,38 @@ export async function getCuotasTarjetaFuturas(desdeMes: string): Promise<{ mes: 
   return rows
     .map((r) => ({ mes: r.mesResumen, total: num(r._sum.montoArs), cantidad: r._count }))
     .sort((a, b) => a.mes.localeCompare(b.mes));
+}
+
+// ─── Presupuesto ────────────────────────────────────────────
+
+export async function getPresupuestos(): Promise<PresupuestoDef[]> {
+  const rows = await db.presupuesto.findMany({ orderBy: [{ categoria: "asc" }, { desdeMes: "asc" }] });
+  return rows.map((r) => ({ categoria: r.categoria, desdeMes: r.desdeMes, monto: num(r.monto) }));
+}
+
+/**
+ * Gasto "real" por categoría y mes para comparar contra el presupuesto:
+ * sin los pagos anticipados de préstamos (son voluntarios, no un desvío).
+ */
+export async function getGastoReal(where: { desde?: string; hasta?: string } = {}): Promise<CatMes[]> {
+  const rows = await db.movimiento.groupBy({
+    by: ["mesResumen", "categoria"],
+    where: {
+      clase: "Gasto",
+      pagoAnticipadoId: null,
+      ...(where.desde || where.hasta ? { mesResumen: { ...(where.desde ? { gte: where.desde } : {}), ...(where.hasta ? { lte: where.hasta } : {}) } } : {}),
+    },
+    _sum: { montoArs: true },
+  });
+  return rows.map((r) => ({ mes: r.mesResumen, clase: "Gasto", categoria: r.categoria, total: num(r._sum.montoArs) }));
+}
+
+/** Pagos anticipados de préstamos por mes (se muestran aparte del presupuesto). */
+export async function getAnticipadosPorMes(): Promise<{ mes: string; total: number }[]> {
+  const rows = await db.movimiento.groupBy({
+    by: ["mesResumen"],
+    where: { pagoAnticipadoId: { not: null } },
+    _sum: { montoArs: true },
+  });
+  return rows.map((r) => ({ mes: r.mesResumen, total: num(r._sum.montoArs) }));
 }

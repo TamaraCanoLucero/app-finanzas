@@ -5,7 +5,7 @@ const ars2 = new Intl.NumberFormat("es-AR", { minimumFractionDigits: 2, maximumF
 
 /** $ 1.234.567 (sin decimales: para totales y gráficos). */
 export function pesos(n: number): string {
-  return `$ ${ars0.format(Math.round(n))}`;
+  return `$ ${ars0.format(Math.round(n) || 0)}`; // `|| 0` evita "$ -0"
 }
 
 /** 1.234,56 (con decimales: para el detalle de un movimiento). */

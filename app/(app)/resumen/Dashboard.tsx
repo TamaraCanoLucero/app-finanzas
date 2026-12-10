@@ -20,6 +20,8 @@ import type { CatMes, TotalMes } from "@/lib/queries";
 import { CATEGORIAS_POR_CLASE } from "@/lib/categorias";
 import { mesCorto, mesLargo } from "@/lib/meses";
 import { pesos, pesosCorto } from "@/lib/format";
+import type { PresupuestoDef } from "@/lib/presupuesto";
+import { PresupuestoVsReal } from "./PresupuestoVsReal";
 
 // Paleta categórica validada (orden fijo, nunca ciclado). Ver skill dataviz / palette.md.
 const SERIES = ["#257de0", "#f47230", "#00b894", "#f2a600", "#ee7fac", "#008a17"];
@@ -55,7 +57,16 @@ function sumarPorCategoria(catMes: CatMes[], clase: string, enPeriodo: (m: strin
     .sort((a, b) => b.total - a.total);
 }
 
-export function Dashboard({ totales, catMes, mesInicial }: { totales: TotalMes[]; catMes: CatMes[]; mesInicial: string }) {
+type Props = {
+  totales: TotalMes[];
+  catMes: CatMes[];
+  mesInicial: string;
+  presupuestos: PresupuestoDef[];
+  gastoReal: CatMes[];
+  anticipados: { mes: string; total: number }[];
+};
+
+export function Dashboard({ totales, catMes, mesInicial, presupuestos, gastoReal, anticipados }: Props) {
   const anios = useMemo(() => [...new Set([...totales.map((t) => t.mes.slice(0, 4)), mesInicial.slice(0, 4)])].sort().reverse(), [totales, mesInicial]);
   const [anio, setAnio] = useState(mesInicial.slice(0, 4));
   const [mes, setMes] = useState<string>(mesInicial); // "" = todo el año
@@ -147,6 +158,16 @@ export function Dashboard({ totales, catMes, mesInicial }: { totales: TotalMes[]
       {tot.ingresos === 0 && tot.gastos > 0 && (
         <p className="alert info">Todavía no hay ingresos cargados para {periodo}: “Sin asignar” sale negativo hasta que los cargues.</p>
       )}
+
+      <PresupuestoVsReal
+        defs={presupuestos}
+        real={gastoReal}
+        anticipados={anticipados}
+        mes={mes}
+        anio={anio}
+        mesActual={mesInicial}
+        periodo={periodo}
+      />
 
       <section className="card chart-card">
         <h3>Gastos por categoría · {periodo}</h3>
